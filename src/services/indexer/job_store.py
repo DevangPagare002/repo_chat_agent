@@ -16,6 +16,7 @@ class IndexJobStore:
                 status="pending",
                 progress=0.0,
             )
+        print("jobssssss", cls._jobs)
 
     @classmethod
     async def update_job(
@@ -34,6 +35,7 @@ class IndexJobStore:
                 job.progress = progress
             if error is not None:
                 job.error = error
+        print("jobs updated-------------------", cls._jobs)
 
     @classmethod
     async def get_job(cls, job_id: str) -> Optional[IndexJobStatus]:
