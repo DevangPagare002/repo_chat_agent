@@ -15,13 +15,14 @@ class IndexerWorker:
         self.ast_parser = ASTParser()
         self.language = "python"
         self.neo4j_client = Neo4jClient()
+        self.progress = 0.0
 
     async def run(self, job_id: str, repo_url: str, mode: str) -> None:
         print("came to indexer worker with params-----------------------", job_id, repo_url, mode)
 
         try:
             await self.neo4j_client.connect()
-            await IndexJobStore.update_job(job_id, status="running")
+            await IndexJobStore.update_job(job_id, status="running", progress=self.progress)
 
             # for step in range(1, 6):
             #     # Simulate somethig
@@ -50,6 +51,8 @@ class IndexerWorker:
             total_files = len(python_files)
             print("total files==---", total_files)
 
+            progress_per_file = 100.0 / total_files
+
             print("loop over files started----------------")
             for idx, file_path in enumerate(python_files):
                 print("file_path inside loop---------------", file_path)
@@ -58,9 +61,13 @@ class IndexerWorker:
                         code_content = await f.read()
                     
                     await self.index_file(str(file_path.relative_to(repo_path)), code_content)
+                    self.progress += progress_per_file
+                    await IndexJobStore.update_job(job_id, status="running", progress=self.progress)
                 except Exception as e:
                     print(f"Error reading {file_path}: {str(e)}")
                     continue
+
+            await IndexJobStore.update_job(job_id, status="complete", progress=100.0)
 
         except Exception as e:
             await IndexJobStore.update_job(job_id, status="failed", error=str(e))
