@@ -108,21 +108,41 @@ class IndexerWorker:
                 query = """
                 MERGE (c:Class {id: $id})
                 SET c.name = $name, c.file_path = $file_path, c.line_number = $line_number,
-                    c.decorators = $decorators, c.bases = $bases, c.docstring = $docstring
+                    c.decorators = $decorators, c.bases = $bases
                 """
             elif entity_type == "Function":
                 query = """
                 MERGE (f:Function {id: $id})
                 SET f.name = $name, f.file_path = $file_path, f.line_number = $line_number,
-                    f.is_async = $is_async, f.decorators = $decorators,
-                    f.parameters = $parameters, f.docstring = $docstring
+                    f.is_async = $is_async, f.decorators = $decorators
                 """
             elif entity_type == "Method":
                 query = """
                 MERGE (m:Method {id: $id})
                 SET m.name = $name, m.file_path = $file_path, m.line_number = $line_number,
-                    m.is_async = $is_async, m.decorators = $decorators,
-                    m.parameters = $parameters, m.docstring = $docstring
+                    m.is_async = $is_async, m.decorators = $decorators
+                """
+            elif entity_type == "Parameter":
+                query = """
+                MERGE (p:Parameter {id: $id})
+                SET p.name = $name, p.param_type = $param_type, p.kind = $kind,
+                    p.position = $position, p.file_path = $file_path
+                """
+            elif entity_type == "Decorator":
+                query = """
+                MERGE (d:Decorator {id: $id})
+                SET d.name = $name, d.file_path = $file_path
+                """
+            elif entity_type == "Docstring":
+                query = """
+                MERGE (ds:Docstring {id: $id})
+                SET ds.content = $content, ds.file_path = $file_path
+                """
+            elif entity_type == "Import":
+                query = """
+                MERGE (i:Import {id: $id})
+                SET i.name = $name, i.module = $module, i.file_path = $file_path,
+                    i.imported_name = $imported_name, i.alias = $alias
                 """
             else:
                 continue
@@ -130,14 +150,15 @@ class IndexerWorker:
             params = {k: v for k, v in entity.items() if k != "type"}
             await self.neo4j_client.execute_write(query, params)
 
-            link_query = """
-            MATCH (f:File {path: $file_path})
-            MATCH (e {id: $entity_id})
-            MERGE (f)-[:CONTAINS]->(e)
-            """
-            await self.neo4j_client.execute_write(
-                link_query, {"file_path": file_path, "entity_id": entity_id}
-            )
+            if entity_type != "Module":
+                link_query = """
+                MATCH (f:File {path: $file_path})
+                MATCH (e {id: $entity_id})
+                MERGE (f)-[:CONTAINS]->(e)
+                """
+                await self.neo4j_client.execute_write(
+                    link_query, {"file_path": file_path, "entity_id": entity_id}
+                )
         
         for rel in parsed["relationships"]:
             rel_query = f"""
