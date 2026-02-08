@@ -86,7 +86,6 @@ async def find_entity(entity: str) -> Dict[str, Any]:
                 "name": record["name"],
             }
             
-            # Add file_path or path depending on entity type
             if record.get("file_path"):
                 entity_data["file_path"] = record["file_path"]
             if record.get("path"):
@@ -122,7 +121,17 @@ async def find_entity(entity: str) -> Dict[str, Any]:
 
 @mcp.tool
 async def get_dependencies(entity_id: str) -> Dict[str, Any]:
-    """Use this tool when you want to find what an entity depends on. It takes entitiy Id. Entity Id examples- eg. function:poc_1.agent_smith, parameter:function:poc_1.process_tool_call.tool_name"""
+    """Find what an entity depends on, including imports and other dependencies.
+    
+    Returns dependency information with relationship metadata such as:
+    - dependency_type: 'import', 'import_from', etc.
+    - imported_module: module being imported
+    - imported_name: specific item imported (for from imports)
+    - external: whether the dependency is external to the codebase
+    
+    Args:
+        entity_id: Entity ID (e.g., 'function:poc_1.agent_smith', 'module:src.services.indexer.worker')
+    """
 
     logger.debug("get_dependencies called with entity_id: %s", entity_id)
     client = Neo4jClient()
@@ -132,12 +141,15 @@ async def get_dependencies(entity_id: str) -> Dict[str, Any]:
         
         cypher_query = """
         MATCH (source {id: $entity_id})-[r:DEPENDS_ON]->(target)
-        RETURN 
+        RETURN
             labels(target) as type,
             target.id as id,
             target.name as name,
             target.file_path as file_path,
-            type(r) as relationship_type
+            target.path as path,
+            target.external as external,
+            type(r) as relationship_type,
+            properties(r) as relationship_properties
         """
         
         results = await client.execute_read(cypher_query, {"entity_id": entity_id})
@@ -158,9 +170,18 @@ async def get_dependencies(entity_id: str) -> Dict[str, Any]:
                 "type": record["type"][0] if record["type"] else "Unknown",
                 "id": record["id"],
                 "name": record["name"],
-                "file_path": record["file_path"],
                 "relationship": record["relationship_type"]
             }
+            
+            if record.get("file_path"):
+                dep["file_path"] = record["file_path"]
+            if record.get("path"):
+                dep["path"] = record["path"]
+            if record.get("external"):
+                dep["external"] = record["external"]
+            if record.get("relationship_properties"):
+                dep["relationship_properties"] = record["relationship_properties"]
+                
             dependencies.append(dep)
         
         return {
@@ -183,7 +204,17 @@ async def get_dependencies(entity_id: str) -> Dict[str, Any]:
 
 @mcp.tool
 async def get_dependents(entity_id: str) -> Dict[str, Any]:
-    """Use this tool when you want to find what depends on any given entity. It takes entitiy Id. Entity Id examples- eg. function:poc_1.agent_smith, parameter:function:poc_1.process_tool_call.tool_name"""
+    """Find what entities depend on a given entity (reverse dependencies).
+    
+    Returns information about entities that import or depend on the target entity,
+    including relationship metadata such as:
+    - dependency_type: 'import', 'import_from', etc.
+    - imported_module: module being imported
+    - imported_name: specific item imported (for from imports)
+    
+    Args:
+        entity_id: Entity ID (e.g., 'function:poc_1.agent_smith', 'module:src.services.indexer.worker')
+    """
 
     logger.debug("get_dependents called with entity_id: %s", entity_id)
     client = Neo4jClient()
@@ -193,12 +224,15 @@ async def get_dependents(entity_id: str) -> Dict[str, Any]:
         
         cypher_query = """
         MATCH (source)-[r:DEPENDS_ON]->(target {id: $entity_id})
-        RETURN 
+        RETURN
             labels(source) as type,
             source.id as id,
             source.name as name,
             source.file_path as file_path,
-            type(r) as relationship_type
+            source.path as path,
+            source.external as external,
+            type(r) as relationship_type,
+            properties(r) as relationship_properties
         """
         
         results = await client.execute_read(cypher_query, {"entity_id": entity_id})
@@ -219,9 +253,18 @@ async def get_dependents(entity_id: str) -> Dict[str, Any]:
                 "type": record["type"][0] if record["type"] else "Unknown",
                 "id": record["id"],
                 "name": record["name"],
-                "file_path": record["file_path"],
                 "relationship": record["relationship_type"]
             }
+            
+            if record.get("file_path"):
+                dep["file_path"] = record["file_path"]
+            if record.get("path"):
+                dep["path"] = record["path"]
+            if record.get("external"):
+                dep["external"] = record["external"]
+            if record.get("relationship_properties"):
+                dep["relationship_properties"] = record["relationship_properties"]
+                
             dependents.append(dep)
         
         return {
@@ -244,14 +287,20 @@ async def get_dependents(entity_id: str) -> Dict[str, Any]:
 
 @mcp.tool
 async def trace_imports(module_name: str, max_depth: int = 5) -> Dict[str, Any]:
-    """Use this tool to follow import chain for a module
+    """Trace import chains for a module, showing both direct and transitive imports.
+    
+    Returns detailed import information including:
+    - external: whether imported modules are external to the codebase
+    - imported_module: the module being imported
+    - imported_name: specific items imported (for from imports)
+    - relationship properties with import metadata
     
     Args:
-        module_name: Name of the module to trace imports for
+        module_name: Name of the module to trace imports for (Eg. 'poc_1', 'sys', 'os', 'dotenv', 'prompts.general_prompt', etc.)
         max_depth: Maximum depth to traverse (default: 5)
         
     Returns:
-        Dictionary containing the import chain and dependency tree
+        Dictionary containing the import chain and dependency tree with metadata
     """
 
     logger.debug("trace_imports called with module_name: %s", module_name)
@@ -262,12 +311,14 @@ async def trace_imports(module_name: str, max_depth: int = 5) -> Dict[str, Any]:
         
         cypher_query = """
         MATCH path = (source:Module {name: $module_name})-[:IMPORTS*1..%d]->(target:Module)
-        RETURN 
+        RETURN
             [node in nodes(path) | {
                 id: node.id,
                 name: node.name,
-                file_path: node.file_path
+                file_path: node.file_path,
+                external: node.external
             }] as import_chain,
+            [rel in relationships(path) | properties(rel)] as relationship_properties,
             length(path) as depth
         ORDER BY depth
         """ % max_depth
@@ -277,11 +328,13 @@ async def trace_imports(module_name: str, max_depth: int = 5) -> Dict[str, Any]:
         logger.debug("trace_imports results: %s", results)
         
         direct_imports_query = """
-        MATCH (source:Module {name: $module_name})-[:IMPORTS]->(target:Module)
-        RETURN 
+        MATCH (source:Module {name: $module_name})-[r:IMPORTS]->(target:Module)
+        RETURN
             target.id as id,
             target.name as name,
-            target.file_path as file_path
+            target.file_path as file_path,
+            target.external as external,
+            properties(r) as relationship_properties
         """
         
         direct_imports = await client.execute_read(direct_imports_query, {"module_name": module_name})
@@ -301,6 +354,7 @@ async def trace_imports(module_name: str, max_depth: int = 5) -> Dict[str, Any]:
         for record in results:
             import_chains.append({
                 "chain": record["import_chain"],
+                "relationship_properties": record.get("relationship_properties", []),
                 "depth": record["depth"]
             })
         
@@ -330,15 +384,32 @@ async def find_related(
     relationship_type: str,
     direction: str = "outgoing"
 ) -> Dict[str, Any]:
-    """Use this tool to get entities related by specified relationship type. Works with all entity types including Files.
+    """Find entities related by a specified relationship type. Works with all entity types including Files.
+    
+    Supports all relationship types including:
+    - CONTAINS: Parent-child containment (File→Module, Module→Class, etc.)
+    - IMPORTS: Module imports (with imported_module property)
+    - IMPORTS_FROM: Specific item imports (with imported_name property)
+    - DEPENDS_ON: Dependencies (with dependency_type property)
+    - CALLS: Function/method calls
+    - INHERITS_FROM: Class inheritance
+    - DECORATED_BY: Decorator usage
+    - DOCUMENTED_BY: Documentation
+    - HAS_PARAMETER: Function/method parameters
+    
+    Returns relationship properties such as:
+    - imported_module: module being imported
+    - imported_name: specific item imported
+    - dependency_type: type of dependency ('import', 'import_from', etc.)
+    - external: whether the related entity is external to the codebase
     
     Args:
         entity_id: The ID of the entity (e.g., 'file:module.name', 'class:module.ClassName', 'function:module.func_name')
-        relationship_type: Type of relationship (e.g., 'CONTAINS', 'CALLS', 'INHERITS_FROM', 'IMPORTS')
+        relationship_type: Type of relationship (e.g., 'CONTAINS', 'CALLS', 'INHERITS_FROM', 'IMPORTS', 'IMPORTS_FROM', 'DEPENDS_ON')
         direction: Direction of relationship - 'outgoing', 'incoming', or 'both' (default: 'outgoing')
         
     Returns:
-        Dictionary containing related entities with their properties
+        Dictionary containing related entities with their properties and relationship metadata
     """
 
     logger.debug("find_related called with entity_id: %s, relationship_type: %s, direction: %s", entity_id, relationship_type, direction)
@@ -377,7 +448,7 @@ async def find_related(
                 properties(r) as relationship_properties,
                 'incoming' as direction
             """
-        else:  # both
+        else:
             cypher_query = f"""
             MATCH (source {{id: $entity_id}})-[r:{relationship_type}]->(target)
             RETURN
@@ -430,7 +501,6 @@ async def find_related(
                 "direction": record["direction"]
             }
             
-            # Add optional properties
             if record.get("file_path"):
                 entity["file_path"] = record["file_path"]
             if record.get("path"):
@@ -512,7 +582,6 @@ async def execute_query(cypher_query: str, parameters: Optional[Dict[str, Any]] 
         
         await client.connect()
         
-        # Execute the query
         results = await client.execute_read(cypher_query, parameters or {})
 
         logger.debug("execute_query results: %s", results)

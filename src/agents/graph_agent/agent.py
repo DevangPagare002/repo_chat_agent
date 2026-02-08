@@ -4,13 +4,12 @@ from google.adk.tools.mcp_tool import McpToolset
 from google.adk.tools.mcp_tool.mcp_session_manager import StdioConnectionParams
 from mcp import StdioServerParameters
 from src.agents.graph_agent.prompt import GRAPH_AGENT_PROMPT
-import os
 
 
 graph_agent = Agent(
     name="graph_agent",
     model=LiteLlm(
-        model="gemini/gemini-2.0-flash",
+        model="gemini/gemini-3-flash-preview",
     ),
     description="Specializes agent in knowledge graph traversal and relationship queries.",
     instruction=GRAPH_AGENT_PROMPT,
