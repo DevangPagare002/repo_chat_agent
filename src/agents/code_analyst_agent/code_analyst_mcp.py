@@ -1,7 +1,8 @@
 from fastmcp import FastMCP
 from src.services.graph.neo4j_client import Neo4jClient
 from typing import Optional, Dict, Any
-
+import logging
+import os
 # import sys
 # from pathlib import Path
 
@@ -14,6 +15,20 @@ from typing import Optional, Dict, Any
 # from src.services.graph.neo4j_client import Neo4jClient
 # from typing import Optional, Dict, Any
 
+BASE_DIR = os.path.dirname(__file__)
+LOG_FILE = os.path.join(BASE_DIR, "code_analyst_agent_debug.log")
+
+logging.basicConfig(
+    level=logging.WARNING,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[
+        logging.FileHandler(LOG_FILE, encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
+)
+
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
 
 mcp = FastMCP(name="code_analyst_mcp_server")
 
@@ -33,6 +48,8 @@ async def analyze_function(
     Returns:
         Comprehensive analysis including function details, parameters, decorators, calls, and dependencies
     """
+
+    logger.info("tool analyze_function called with function_name: %s, module_name: %s", function_name, module_name)
     neo4j_client = Neo4jClient()
     
     try:
@@ -60,6 +77,8 @@ async def analyze_function(
         result = await neo4j_client.execute_read(query, params)
         
         if not result:
+
+            logger.info(f"Function '{function_name}' not found")
             return {
                 "error": f"Function '{function_name}' not found",
                 "function_name": function_name,
@@ -109,7 +128,7 @@ async def analyze_function(
         """
         decorators_with_args_result = await neo4j_client.execute_read(decorators_with_args_query, {"function_id": function_id})
         
-        return {
+        final_res = {
             "function_id": function_id,
             "name": function.get("name"),
             "type": "Method" if "Method" in function.get("id", "") else "Function",
@@ -151,6 +170,9 @@ async def analyze_function(
                 for d in deps_result
             ]
         }
+
+        logger.info(f"result of analyze_function: {final_res}")
+        return final_res
         
     except Exception as e:
         return {"error": f"Error analyzing function: {str(e)}"}
@@ -173,6 +195,8 @@ async def analyze_class(
     Returns:
         Detailed class analysis including methods, inheritance, decorators, and relationships
     """
+
+    logger.info("tool analyze_class called with class_name: %s, module_name: %s", class_name, module_name)
     neo4j_client = Neo4jClient()
     
     try:
@@ -198,6 +222,8 @@ async def analyze_class(
         result = await neo4j_client.execute_read(query, params)
         
         if not result:
+
+            logger.info(f"Class '{class_name}' not found")
             return {
                 "error": f"Class '{class_name}' not found",
                 "class_name": class_name,
@@ -254,7 +280,7 @@ async def analyze_class(
         """
         usage_result = await neo4j_client.execute_read(usage_query, {"class_id": class_id})
         
-        return {
+        final_res = {
             "class_id": class_id,
             "name": class_node.get("name"),
             "file_path": class_node.get("file_path"),
@@ -302,6 +328,10 @@ async def analyze_class(
             ],
             "usage_count": usage_result[0]["usage_count"] if usage_result else 0
         }
+
+        logger.info(f"result of analyze_class: {final_res}")
+        
+        return final_res
         
     except Exception as e:
         return {"error": f"Error analyzing class: {str(e)}"}
@@ -326,6 +356,8 @@ async def find_patterns(
     Returns:
         List of entities matching the pattern with context
     """
+
+    logger.info("tool find patterns called with pattern_type: %s, pattern_value: %s, limit: %s", pattern_type, pattern_value, limit)
     neo4j_client = Neo4jClient()
     
     try:
@@ -467,18 +499,24 @@ async def find_patterns(
             ]
             
         else:
+
+            logger.info("Unknown pattern type: %s", pattern_type)
             return {
                 "error": f"Unknown pattern type: {pattern_type}",
                 "supported_patterns": ["decorator", "inheritance", "async", "singleton", "factory"]
             }
         
-        return {
+        final_res = {
             "pattern_type": pattern_type,
             "pattern_value": pattern_value,
             "count": len(results),
             "results": results
         }
         
+        logger.info("result of find_patterns: %s", final_res)
+
+        return final_res
+
     except Exception as e:
         return {"error": f"Error finding patterns: {str(e)}"}
     finally:
@@ -488,7 +526,6 @@ async def find_patterns(
 @mcp.tool
 async def get_code_snippet(
     entity_id: str,
-    context_lines: int = 5
 ) -> Dict[str, Any]:
     """
     Extract code snippet for an entity with surrounding context.
@@ -496,11 +533,12 @@ async def get_code_snippet(
     
     Args:
         entity_id: ID of the entity (e.g., "function:module.function_name", "class:module.ClassName")
-        context_lines: Number of context lines to include before and after (currently not used as full source is returned)
         
     Returns:
         Code snippet with file path, line numbers, source code, and metadata
     """
+
+    logger.info("get_code_snippet tool called with entity_id: %s", entity_id)
     neo4j_client = Neo4jClient()
     
     try:
@@ -519,6 +557,8 @@ async def get_code_snippet(
         result = await neo4j_client.execute_read(query, {"entity_id": entity_id})
         
         if not result:
+
+            logger.info("Entity with id '%s' not found", entity_id)
             return {
                 "error": f"Entity with id '{entity_id}' not found",
                 "entity_id": entity_id
@@ -534,6 +574,8 @@ async def get_code_snippet(
         entity_type = entity["type"][0] if entity["type"] else "Unknown"
         
         if not file_path or not line_number:
+
+            logger.info("Entity does not have file_path or line_number information")
             return {
                 "error": "Entity does not have file_path or line_number information",
                 "entity_id": entity_id,
@@ -569,6 +611,7 @@ async def get_code_snippet(
         if not source_code:
             response["note"] = "Source code not available for this entity (may be external or not indexed with source code)"
         
+        logger.info("result of get_code_snippet: %s", response)
         return response
         
     except Exception as e:
@@ -592,6 +635,8 @@ async def explain_implementation(
     Returns:
         Structured explanation including purpose, dependencies, usage, and implementation details
     """
+
+    logger.info("explain_implementation tool called with entity_id: %s, depth: %s", entity_id, depth)
     neo4j_client = Neo4jClient()
     
     try:
@@ -604,6 +649,8 @@ async def explain_implementation(
         entity_result = await neo4j_client.execute_read(entity_query, {"entity_id": entity_id})
         
         if not entity_result:
+
+            logger.info("Entity with id '%s' not found", entity_id)
             return {
                 "error": f"Entity with id '{entity_id}' not found",
                 "entity_id": entity_id
@@ -711,6 +758,8 @@ async def explain_implementation(
             {"id": d["id"], "name": d["name"], "type": d["type"][0] if d["type"] else "Unknown"}
             for d in dependents_result
         ]
+
+        logger.info("result of explain_implementation: %s", explanation)
         
         return explanation
         
@@ -735,6 +784,8 @@ async def compare_implementations(
     Returns:
         Comparison showing similarities, differences, and relationships between entities
     """
+
+    logger.info("tool compare_implementations called with entity_id_1: %s, entity_id_2: %s", entity_id_1, entity_id_2)
     neo4j_client = Neo4jClient()
     
     try:
@@ -748,6 +799,8 @@ async def compare_implementations(
             result = await neo4j_client.execute_read(query, {"entity_id": entity_id})
             
             if not result:
+
+                logger.info("No entity found with id: %s", entity_id)
                 return None
             
             entity = result[0]["e"]
@@ -802,11 +855,15 @@ async def compare_implementations(
         
         entity1 = await get_entity_details(entity_id_1)
         entity2 = await get_entity_details(entity_id_2)
+
+        logger.info("entity1: %s, entity2: %s", entity1, entity2)
         
         if not entity1:
+            logger.info("No entity found with id: %s", entity_id_1)
             return {"error": f"Entity '{entity_id_1}' not found"}
         
         if not entity2:
+            logger.info("No entity found with id: %s", entity_id_2)
             return {"error": f"Entity '{entity_id_2}' not found"}
         
         relationship_query = """
@@ -869,7 +926,7 @@ async def compare_implementations(
                 "entity2_count": len(methods2)
             }
         
-        return {
+        final_res = {
             "entity1": {
                 "id": entity1["id"],
                 "name": entity1["name"],
@@ -900,6 +957,10 @@ async def compare_implementations(
             "method_comparison": method_comparison,
             "similarity_score": calculate_similarity(entity1, entity2, decorator_comparison, dependency_comparison)
         }
+
+        logger.info("result of compare_implementations: %s", final_res)
+
+        return final_res
         
     except Exception as e:
         return {"error": f"Error comparing implementations: {str(e)}"}
@@ -910,6 +971,7 @@ async def compare_implementations(
 def calculate_similarity(entity1: Dict[str, Any], entity2: Dict[str, Any],
                         decorator_comp: Dict[str, Any], dep_comp: Dict[str, Any]) -> float:
     """Calculate a simple similarity score between two entities."""
+    logger.info("calculate_similarity called with entity1: %s, entity2: %s", entity1, entity2)
     score = 0.0
     
     if entity1["type"] == entity2["type"]:
@@ -935,7 +997,10 @@ def calculate_similarity(entity1: Dict[str, Any], entity2: Dict[str, Any],
     if entity1.get("file_path") == entity2.get("file_path"):
         score += 0.1
     
-    return round(score, 2)
+    final_res = round(score, 2)
+
+    logger.info("calculate_similarity: %s", final_res)
+    return final_res
 
 
 if __name__ == "__main__":

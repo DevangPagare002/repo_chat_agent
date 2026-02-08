@@ -23,7 +23,7 @@ import logging
 # import os
 
 BASE_DIR = os.path.dirname(__file__)
-LOG_FILE = os.path.join(BASE_DIR, "debug.log")
+LOG_FILE = os.path.join(BASE_DIR, "graph_agent_debug.log")
 
 logging.basicConfig(
     level=logging.WARNING,
