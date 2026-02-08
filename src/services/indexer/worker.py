@@ -153,6 +153,11 @@ class IndexerWorker:
                 SET i.name = $name, i.module = $module, i.file_path = $file_path,
                     i.imported_name = $imported_name, i.alias = $alias
                 """
+            elif entity_type == "ImportedEntity":
+                query = """
+                MERGE (ie:ImportedEntity {id: $id})
+                SET ie.name = $name, ie.source_module = $source_module, ie.external = true
+                """
             else:
                 continue
 
@@ -181,7 +186,44 @@ class IndexerWorker:
                     {"module_id": rel['to'], "module_name": target_module_name}
                 )
             
-            elif rel['type'] in ['IMPORTS_FROM', 'DEPENDS_ON'] and (rel['to'].startswith('class:') or rel['to'].startswith('function:')):
+            elif rel['type'] == 'IMPORTS_FROM' and rel['to'].startswith('imported:'):
+                entity_full_name = rel['to'].split(':', 1)[1]
+                entity_name = entity_full_name.split('.')[-1]
+                source_module = rel.get('source_module', '')
+                
+                ensure_imported_entity_query = """
+                MERGE (ie:ImportedEntity {id: $entity_id})
+                ON CREATE SET ie.name = $entity_name, ie.full_name = $entity_full_name, 
+                             ie.source_module = $source_module, ie.external = true
+                """
+                await self.neo4j_client.execute_write(
+                    ensure_imported_entity_query,
+                    {
+                        "entity_id": rel['to'], 
+                        "entity_name": entity_name,
+                        "entity_full_name": entity_full_name,
+                        "source_module": source_module
+                    }
+                )
+            
+            elif rel['type'] == 'CALLS' and rel['to'].startswith('callable:'):
+                entity_full_name = rel['to'].split(':', 1)[1]
+                entity_name = entity_full_name.split('.')[-1]
+                
+                ensure_callable_query = """
+                MERGE (c:Callable {id: $entity_id})
+                ON CREATE SET c.name = $entity_name, c.full_name = $entity_full_name, c.external = true
+                """
+                await self.neo4j_client.execute_write(
+                    ensure_callable_query,
+                    {
+                        "entity_id": rel['to'], 
+                        "entity_name": entity_name,
+                        "entity_full_name": entity_full_name
+                    }
+                )
+            
+            elif rel['type'] in ['DEPENDS_ON'] and (rel['to'].startswith('class:') or rel['to'].startswith('function:')):
                 entity_type_prefix, entity_full_name = rel['to'].split(':', 1)
                 entity_label = 'Class' if entity_type_prefix == 'class' else 'Function'
                 

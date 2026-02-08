@@ -196,39 +196,41 @@ class ASTParser:
                         }
                     )
 
+            # Let's tarck processed calls to avoid duplicates entries
+            processed_calls = set()
+            
             for child in ast.walk(node):
                 if isinstance(child, ast.Call):
                     call_name = self._get_call_name(child)
-                    if call_name:
-                        target_id = self._resolve_id(call_name, parent_module, "function")
-                        self.relationships.append(
-                            {
-                                "from": func_entity["id"],
-                                "to": target_id,
-                                "type": "CALLS",
-                            }
-                        )
-                        self.relationships.append(
-                            {
-                                "from": func_entity["id"],
-                                "to": target_id,
-                                "type": "DEPENDS_ON",
-                            }
-                        )
-                
-                elif isinstance(child, ast.Attribute):
-                    attr_name = self._get_name(child)
-                    if attr_name and "." in attr_name:
-                        parts = attr_name.split(".")
-                        if parts[0] in self.imports:
-                            resolved = self.imports[parts[0]]
-                            full_name = f"{resolved}.{'.'.join(parts[1:])}"
-                            target_id = f"class:{full_name}"
+                    if call_name and call_name not in processed_calls:
+                        processed_calls.add(call_name)
+                        
+                        parts = call_name.split(".")
+                        root = parts[0]
+                        
+                        if root in self.imports:
+                            resolved_root = self.imports[root]
+                            if len(parts) > 1:
+                                full_name = f"{resolved_root}.{'.'.join(parts[1:])}"
+                            else:
+                                full_name = resolved_root
+                            
+                            target_id = f"callable:{full_name}"
                             self.relationships.append(
                                 {
                                     "from": func_entity["id"],
                                     "to": target_id,
-                                    "type": "DEPENDS_ON",
+                                    "type": "CALLS",
+                                    "call_name": call_name,
+                                }
+                            )
+                        else:
+                            target_id = self._resolve_id(call_name, parent_module, "function")
+                            self.relationships.append(
+                                {
+                                    "from": func_entity["id"],
+                                    "to": target_id,
+                                    "type": "CALLS",
                                 }
                             )
 
@@ -262,7 +264,7 @@ class ASTParser:
                             "from": parent_id,
                             "to": f"module:{alias.name}",
                             "type": "IMPORTS",
-                            "imported_module": alias.name,  # Store the module name for reference
+                            "imported_module": alias.name,
                         }
                     )
                     
@@ -331,24 +333,16 @@ class ASTParser:
                         )
                         
                         if alias.name != "*":
-                            for entity_type in ["class", "function"]:
-                                entity_id = f"{entity_type}:{full_name}"
-                                self.relationships.append(
-                                    {
-                                        "from": parent_id,
-                                        "to": entity_id,
-                                        "type": "IMPORTS_FROM",
-                                        "imported_name": alias.name,
-                                    }
-                                )
-                                self.relationships.append(
-                                    {
-                                        "from": parent_id,
-                                        "to": entity_id,
-                                        "type": "DEPENDS_ON",
-                                        "dependency_type": "import_from",
-                                    }
-                                )
+                            entity_id = f"imported:{full_name}"
+                            self.relationships.append(
+                                {
+                                    "from": parent_id,
+                                    "to": entity_id,
+                                    "type": "IMPORTS_FROM",
+                                    "imported_name": alias.name,
+                                    "source_module": module_name,
+                                }
+                            )
 
     def _create_docstring_entity(self, docstring: str, parent_id: str, file_path: str) -> None:
         docstring_id = f"docstring:{parent_id}"
