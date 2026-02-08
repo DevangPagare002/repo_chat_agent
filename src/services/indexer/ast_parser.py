@@ -11,12 +11,14 @@ class ASTParser:
         self.entities: List[Dict[str, Any]] = []
         self.relationships: List[Dict[str, Any]] = []
         self.imports: Dict[str, str] = {}
+        self.source_lines: List[str] = []
 
     def parse_file(self, file_path: str, source_code: str) -> Dict[str, Any]:
         
         self.entities = []
         self.relationships = []
         self.imports = {}
+        self.source_lines = source_code.splitlines(keepends=True)
         module_name = file_path.replace("/", ".").replace("\\", ".").replace(".py", "")
 
         try:
@@ -33,6 +35,32 @@ class ASTParser:
             "file_path": file_path,
             "module_name": module_name,
         }
+
+    def _extract_source_code(self, node: ast.AST) -> tuple:
+        start_line = node.lineno
+        
+        if hasattr(node, 'end_lineno') and node.end_lineno:
+            end_line = node.end_lineno
+        elif hasattr(node, 'body') and node.body:
+            end_line = self._get_last_line(node.body[-1])
+        else:
+            end_line = start_line
+        
+        if start_line <= len(self.source_lines) and end_line <= len(self.source_lines):
+            source_code = ''.join(self.source_lines[start_line - 1:end_line])
+        else:
+            source_code = ""
+        
+        return source_code, start_line, end_line
+
+    def _get_last_line(self, node: ast.AST) -> int:
+        if hasattr(node, 'end_lineno') and node.end_lineno:
+            return node.end_lineno
+        elif hasattr(node, 'body') and node.body:
+            return self._get_last_line(node.body[-1])
+        elif hasattr(node, 'lineno'):
+            return node.lineno
+        return 0
 
     def _resolve_id(self, name: str, current_module: str, type_prefix: str) -> str:
         parts = name.split(".")
@@ -72,12 +100,17 @@ class ASTParser:
                 self._visit_node(item, file_path, parent_module, parent_id)
 
         elif isinstance(node, ast.ClassDef):
+            source_code, start_line, end_line = self._extract_source_code(node)
+            
             class_entity = {
                 "type": "Class",
                 "name": node.name,
                 "file_path": file_path,
                 "id": f"class:{parent_module}.{node.name}",
-                "line_number": node.lineno,
+                "line_number": start_line,
+                "end_line": end_line,
+                "source_code": source_code,
+                "code_length": end_line - start_line + 1,
                 "decorators": [self._get_decorator_name(d) for d in node.decorator_list],
                 "bases": [self._get_name(base) for base in node.bases],
             }
@@ -97,7 +130,7 @@ class ASTParser:
                 self._create_docstring_entity(docstring, class_entity["id"], file_path)
 
             for decorator in node.decorator_list:
-                decorator_name = self._get_decorator_name(decorator)
+                decorator_name, decorator_args = self._get_decorator_with_args(decorator)
                 if decorator_name:
                     decorator_id = self._resolve_id(decorator_name, parent_module, "decorator")
                     decorator_entity = {
@@ -109,13 +142,14 @@ class ASTParser:
                     if not any(e["id"] == decorator_id for e in self.entities):
                         self.entities.append(decorator_entity)
                     
-                    self.relationships.append(
-                        {
-                            "from": class_entity["id"],
-                            "to": decorator_id,
-                            "type": "DECORATED_BY",
-                        }
-                    )
+                    relationship = {
+                        "from": class_entity["id"],
+                        "to": decorator_id,
+                        "type": "DECORATED_BY",
+                    }
+                    if decorator_args:
+                        relationship["arguments"] = decorator_args
+                    self.relationships.append(relationship)
 
             for base in node.bases:
                 base_name = self._get_name(base)
@@ -140,6 +174,12 @@ class ASTParser:
                 self._visit_node(item, file_path, parent_module, class_entity["id"])
 
         elif isinstance(node, ast.FunctionDef) or isinstance(node, ast.AsyncFunctionDef):
+            source_code, start_line, end_line = self._extract_source_code(node)
+            
+            return_type = None
+            if node.returns:
+                return_type = self._get_annotation(node.returns)
+            
             is_method = parent_id and parent_id.startswith("class:")
             func_type = "Method" if is_method else "Function"
             
@@ -154,8 +194,12 @@ class ASTParser:
                 "name": node.name,
                 "file_path": file_path,
                 "id": func_id,
-                "line_number": node.lineno,
+                "line_number": start_line,
+                "end_line": end_line,
+                "source_code": source_code,
+                "code_length": end_line - start_line + 1,
                 "is_async": isinstance(node, ast.AsyncFunctionDef),
+                "return_type": return_type,
                 "decorators": [self._get_decorator_name(d) for d in node.decorator_list],
             }
             self.entities.append(func_entity)
@@ -176,7 +220,7 @@ class ASTParser:
             self._process_parameters(node.args, func_entity["id"], file_path, parent_module)
 
             for decorator in node.decorator_list:
-                decorator_name = self._get_decorator_name(decorator)
+                decorator_name, decorator_args = self._get_decorator_with_args(decorator)
                 if decorator_name:
                     decorator_id = self._resolve_id(decorator_name, parent_module, "decorator")
                     decorator_entity = {
@@ -188,15 +232,15 @@ class ASTParser:
                     if not any(e["id"] == decorator_id for e in self.entities):
                         self.entities.append(decorator_entity)
                     
-                    self.relationships.append(
-                        {
-                            "from": func_entity["id"],
-                            "to": decorator_id,
-                            "type": "DECORATED_BY",
-                        }
-                    )
+                    relationship = {
+                        "from": func_entity["id"],
+                        "to": decorator_id,
+                        "type": "DECORATED_BY",
+                    }
+                    if decorator_args:
+                        relationship["arguments"] = decorator_args
+                    self.relationships.append(relationship)
 
-            # Let's tarck processed calls to avoid duplicates entries
             processed_calls = set()
             
             for child in ast.walk(node):
@@ -474,6 +518,21 @@ class ASTParser:
         elif isinstance(node, ast.Call):
             return self._get_name(node.func)
         return None
+
+    def _get_decorator_with_args(self, node: ast.AST) -> tuple:
+        if isinstance(node, ast.Call):
+            name = self._get_name(node.func)
+            try:
+                if hasattr(ast, 'unparse'):
+                    args_str = ast.unparse(node)
+                else:
+                    args_str = ""
+            except Exception:
+                args_str = ""
+            return name, args_str
+        else:
+            name = self._get_decorator_name(node)
+            return name, ""
 
     def _get_call_name(self, node: ast.Call) -> Optional[str]:
         if isinstance(node.func, ast.Name):

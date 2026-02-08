@@ -117,19 +117,22 @@ class IndexerWorker:
                 query = """
                 MERGE (c:Class {id: $id})
                 SET c.name = $name, c.file_path = $file_path, c.line_number = $line_number,
+                    c.end_line = $end_line, c.source_code = $source_code, c.code_length = $code_length,
                     c.decorators = $decorators, c.bases = $bases
                 """
             elif entity_type == "Function":
                 query = """
                 MERGE (f:Function {id: $id})
                 SET f.name = $name, f.file_path = $file_path, f.line_number = $line_number,
-                    f.is_async = $is_async, f.decorators = $decorators
+                    f.end_line = $end_line, f.source_code = $source_code, f.code_length = $code_length,
+                    f.is_async = $is_async, f.return_type = $return_type, f.decorators = $decorators
                 """
             elif entity_type == "Method":
                 query = """
                 MERGE (m:Method {id: $id})
                 SET m.name = $name, m.file_path = $file_path, m.line_number = $line_number,
-                    m.is_async = $is_async, m.decorators = $decorators
+                    m.end_line = $end_line, m.source_code = $source_code, m.code_length = $code_length,
+                    m.is_async = $is_async, m.return_type = $return_type, m.decorators = $decorators
                 """
             elif entity_type == "Parameter":
                 query = """
