@@ -61,6 +61,9 @@ async def find_entity(entity: str) -> Dict[str, Any]:
             n.path as path,
             n.module_name as module_name,
             n.line_number as line_number,
+            n.end_line as end_line,
+            n.code_length as code_length,
+            n.return_type as return_type,
             n.decorators as decorators,
             n.is_async as is_async,
             n.external as external
@@ -94,6 +97,12 @@ async def find_entity(entity: str) -> Dict[str, Any]:
                 entity_data["module_name"] = record["module_name"]
             if record.get("line_number"):
                 entity_data["line_number"] = record["line_number"]
+            if record.get("end_line"):
+                entity_data["end_line"] = record["end_line"]
+            if record.get("code_length"):
+                entity_data["code_length"] = record["code_length"]
+            if record.get("return_type"):
+                entity_data["return_type"] = record["return_type"]
             if record.get("decorators"):
                 entity_data["decorators"] = record["decorators"]
             if record.get("is_async") is not None:
