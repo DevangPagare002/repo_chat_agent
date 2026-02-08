@@ -252,15 +252,26 @@ class ASTParser:
                     self.relationships.append(
                         {
                             "from": parent_id,
-                            "to": f"module:{alias.name}",
-                            "type": "IMPORTS",
+                            "to": import_entity["id"],
+                            "type": "CONTAINS",
                         }
                     )
+                    
+                    self.relationships.append(
+                        {
+                            "from": parent_id,
+                            "to": f"module:{alias.name}",
+                            "type": "IMPORTS",
+                            "imported_module": alias.name,  # Store the module name for reference
+                        }
+                    )
+                    
                     self.relationships.append(
                         {
                             "from": parent_id,
                             "to": f"module:{alias.name}",
                             "type": "DEPENDS_ON",
+                            "dependency_type": "import",
                         }
                     )
 
@@ -290,38 +301,61 @@ class ASTParser:
                 }
                 self.entities.append(import_entity)
 
-                if parent_id and module_name:
+                if parent_id:
                     self.relationships.append(
                         {
                             "from": parent_id,
-                            "to": f"module:{module_name}",
-                            "type": "IMPORTS",
-                        }
-                    )
-                    self.relationships.append(
-                        {
-                            "from": parent_id,
-                            "to": f"module:{module_name}",
-                            "type": "DEPENDS_ON",
+                            "to": import_entity["id"],
+                            "type": "CONTAINS",
                         }
                     )
                     
-                    if alias.name != "*":
-
-                        for entity_type in ["class", "function"]:
-                            entity_id = f"{entity_type}:{full_name}"
-                            self.relationships.append(
-                                {
-                                    "from": parent_id,
-                                    "to": entity_id,
-                                    "type": "DEPENDS_ON",
-                                }
-                            )
+                    if module_name:
+                        self.relationships.append(
+                            {
+                                "from": parent_id,
+                                "to": f"module:{module_name}",
+                                "type": "IMPORTS",
+                                "imported_module": module_name,
+                                "imported_name": alias.name,
+                            }
+                        )
+                        
+                        self.relationships.append(
+                            {
+                                "from": parent_id,
+                                "to": f"module:{module_name}",
+                                "type": "DEPENDS_ON",
+                                "dependency_type": "import",
+                            }
+                        )
+                        
+                        if alias.name != "*":
+                            for entity_type in ["class", "function"]:
+                                entity_id = f"{entity_type}:{full_name}"
+                                self.relationships.append(
+                                    {
+                                        "from": parent_id,
+                                        "to": entity_id,
+                                        "type": "IMPORTS_FROM",
+                                        "imported_name": alias.name,
+                                    }
+                                )
+                                self.relationships.append(
+                                    {
+                                        "from": parent_id,
+                                        "to": entity_id,
+                                        "type": "DEPENDS_ON",
+                                        "dependency_type": "import_from",
+                                    }
+                                )
 
     def _create_docstring_entity(self, docstring: str, parent_id: str, file_path: str) -> None:
         docstring_id = f"docstring:{parent_id}"
+        parent_name = parent_id.split(':')[-1] if ':' in parent_id else parent_id
         docstring_entity = {
             "type": "Docstring",
+            "name": f"docstring_of_{parent_name}",
             "content": docstring,
             "file_path": file_path,
             "id": docstring_id,

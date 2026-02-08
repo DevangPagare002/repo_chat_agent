@@ -86,13 +86,22 @@ class IndexerWorker:
 
         print("parsed==---", parsed)
 
+        file_id = f"file:{parsed['module_name']}"
         file_query = """
-        MERGE (f:File {path: $file_path})
-        SET f.module_name = $module_name
+        MERGE (f:File {id: $file_id})
+        SET f.path = $file_path,
+            f.module_name = $module_name,
+            f.name = $file_name
         """
 
+        file_name = file_path.split('/')[-1] if '/' in file_path else file_path.split('\\')[-1]
         await self.neo4j_client.execute_write(
-            file_query, {"file_path": file_path, "module_name": parsed["module_name"]}
+            file_query, {
+                "file_id": file_id,
+                "file_path": file_path,
+                "module_name": parsed["module_name"],
+                "file_name": file_name
+            }
         )
 
         for entity in parsed["entities"]:
@@ -136,7 +145,7 @@ class IndexerWorker:
             elif entity_type == "Docstring":
                 query = """
                 MERGE (ds:Docstring {id: $id})
-                SET ds.content = $content, ds.file_path = $file_path
+                SET ds.name = $name, ds.content = $content, ds.file_path = $file_path
                 """
             elif entity_type == "Import":
                 query = """
@@ -152,23 +161,63 @@ class IndexerWorker:
 
             if entity_type != "Module":
                 link_query = """
-                MATCH (f:File {path: $file_path})
+                MATCH (f:File {id: $file_id})
                 MATCH (e {id: $entity_id})
                 MERGE (f)-[:CONTAINS]->(e)
                 """
                 await self.neo4j_client.execute_write(
-                    link_query, {"file_path": file_path, "entity_id": entity_id}
+                    link_query, {"file_id": file_id, "entity_id": entity_id}
                 )
         
         for rel in parsed["relationships"]:
-            rel_query = f"""
-            MATCH (from {{id: $from_id}})
-            MATCH (to {{id: $to_id}})
-            MERGE (from)-[r:{rel['type']}]->(to)
-            """
-            await self.neo4j_client.execute_write(
-                rel_query, {"from_id": rel["from"], "to_id": rel["to"]}
-            )
+            if rel['type'] in ['IMPORTS', 'DEPENDS_ON', 'IMPORTS_FROM'] and rel['to'].startswith('module:'):
+                target_module_name = rel['to'].split(':', 1)[1]
+                ensure_module_query = """
+                MERGE (m:Module {id: $module_id})
+                ON CREATE SET m.name = $module_name, m.external = true
+                """
+                await self.neo4j_client.execute_write(
+                    ensure_module_query,
+                    {"module_id": rel['to'], "module_name": target_module_name}
+                )
+            
+            elif rel['type'] in ['IMPORTS_FROM', 'DEPENDS_ON'] and (rel['to'].startswith('class:') or rel['to'].startswith('function:')):
+                entity_type_prefix, entity_full_name = rel['to'].split(':', 1)
+                entity_label = 'Class' if entity_type_prefix == 'class' else 'Function'
+                
+                ensure_entity_query = f"""
+                MERGE (e:{entity_label} {{id: $entity_id}})
+                ON CREATE SET e.name = $entity_name, e.external = true
+                """
+                entity_name = entity_full_name.split('.')[-1]
+                await self.neo4j_client.execute_write(
+                    ensure_entity_query,
+                    {"entity_id": rel['to'], "entity_name": entity_name}
+                )
+            
+            rel_props = {}
+            for key, value in rel.items():
+                if key not in ['from', 'to', 'type']:
+                    rel_props[key] = value
+            
+            if rel_props:
+                props_str = ', '.join([f"r.{k} = ${k}" for k in rel_props.keys()])
+                rel_query = f"""
+                MATCH (from {{id: $from_id}})
+                MATCH (to {{id: $to_id}})
+                MERGE (from)-[r:{rel['type']}]->(to)
+                SET {props_str}
+                """
+                params = {"from_id": rel["from"], "to_id": rel["to"], **rel_props}
+            else:
+                rel_query = f"""
+                MATCH (from {{id: $from_id}})
+                MATCH (to {{id: $to_id}})
+                MERGE (from)-[r:{rel['type']}]->(to)
+                """
+                params = {"from_id": rel["from"], "to_id": rel["to"]}
+            
+            await self.neo4j_client.execute_write(rel_query, params)
 
         return {
             "file_path": file_path,
