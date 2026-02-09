@@ -24,7 +24,7 @@ code_analyst_agent = Agent(
                     ],
                     env=None
                 ),
-                timeout=10000
+                timeout=120
             )
         )
     ],

@@ -1,5 +1,6 @@
 import logging
 import uuid
+import asyncio
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -32,10 +33,13 @@ async def chat(req: ChatRequest) -> ChatResponse:
     logger.info(f"Chat request - session={session_id}, user={user_id}, message='{req.message[:100]}...'")
     
     try:
-        response_text = await run_orchestrator(
-            query=req.message,
-            user_id=user_id,
-            session_id=session_id
+        response_text = await asyncio.wait_for(
+            run_orchestrator(
+                query=req.message,
+                user_id=user_id,
+                session_id=session_id
+            ),
+            timeout=config.AGENT_TIMEOUT
         )
 
         logger.info(f"Response - session={session_id}, response_length={len(response_text)}")
@@ -59,6 +63,32 @@ async def chat(req: ChatRequest) -> ChatResponse:
             error=None
         )
         
+    except asyncio.TimeoutError:
+        error_msg = f"Request timed out after {config.AGENT_TIMEOUT} seconds"
+        logger.error(f"Chat timeout - session={session_id}: {error_msg}")
+        
+        error_response = "I apologize, but your request took too long to process. Please try a simpler query or try again later."
+        
+        try:
+            await conversation_store.add_turn(
+                session_id=session_id,
+                query=req.message,
+                response=error_response,
+                metadata={
+                    "user_id": user_id,
+                    "error": error_msg,
+                    "error_type": "TimeoutError"
+                }
+            )
+        except Exception as store_error:
+            logger.error(f"Failed to store timeout conversation: {store_error}")
+        
+        return ChatResponse(
+            response=error_response,
+            session_id=session_id,
+            error=error_msg
+        )
+    
     except Exception as e:
         error_msg = f"Failed to process chat message: {str(e)}"
         logger.error(f"Chat error - session={session_id}: {error_msg}", exc_info=True)

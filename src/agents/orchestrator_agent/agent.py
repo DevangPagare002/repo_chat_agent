@@ -27,7 +27,7 @@ orchestrator_agent = Agent(
                     ],
                     env=None
                 ),
-                timeout=100000
+                timeout=120
             )
         )
     ],
