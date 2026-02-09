@@ -13,7 +13,23 @@ from src.shared.llm import call_openrouter
 from fastmcp import FastMCP
 from typing import Optional, Dict, Any
 from src.shared.config import config
+import logging
+import os
 
+BASE_DIR = os.path.dirname(__file__)
+LOG_FILE = os.path.join(BASE_DIR, "orchestrator_agent_debug.log")
+
+logging.basicConfig(
+    level=logging.WARNING,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[
+        logging.FileHandler(LOG_FILE, encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
+)
+
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
 
 mcp = FastMCP(name="orchestrator_mcp_server")
 
@@ -36,6 +52,8 @@ async def analyze_query(query: str) -> Dict[str, Any]:
         - complexity: Query complexity level (simple/medium/complex)
         - confidence: Confidence in intent classification
     """
+
+    logger.info("request to analyze_query tool came with query: %s", query)
     try:
 
         analysis_prompt = f"""
@@ -92,6 +110,8 @@ Be conservative: if uncertain, lower confidence instead of guessing.
             query=analysis_prompt,
             response_format="json"
         )
+
+        logger.info("response from analyze_query tool: %s", analysis)
         
         return {
             "success": True,
@@ -134,6 +154,8 @@ async def route_to_agents(
         - parameters: Suggested parameters extracted from entities
         - confidence: Routing confidence level
     """
+
+    logger.info("request from route_to_agents tool came with query: %s", query)
     try:
         if isinstance(analysis, str):
             try:
@@ -175,6 +197,8 @@ Return ONLY the JSON object, no additional text."""
             query=routing_prompt,
             response_format="json"
         )
+
+        logger.info("response of llm request in route_to_agents tool: %s", llm_response)
         
         if isinstance(llm_response, dict) and "error" not in llm_response:
             if llm_response.get("agent") not in ["graph_agent", "code_analyst_agent"]:
@@ -237,6 +261,8 @@ async def get_conversation_context(
         - conversation_history: List of recent conversation turns
         - context_summary: Summary of entities discussed and topics
     """
+
+    logger.info("request for get_conversation_context tool came with session_id: %s", session_id)
     try:
         history = await conversation_store.get_history(session_id, limit)
         
@@ -267,7 +293,7 @@ async def get_conversation_context(
                 "response_summary": turn.get("response", "")[:200] + "..." if len(turn.get("response", "")) > 200 else turn.get("response", "")
             })
         
-        return {
+        final_res = {
             "success": True,
             "context": {
                 "session_id": session_id,
@@ -279,6 +305,10 @@ async def get_conversation_context(
                 }
             }
         }
+
+        logger.info("result of get_conversation_context tool: %s", final_res)
+
+        return final_res
     
     except Exception as e:
         return {
@@ -318,6 +348,8 @@ async def synthesize_response(
         - suggestions: Follow-up question suggestions
         - metadata: Additional metadata about synthesis
     """
+
+    logger.info("request for synthesize_response tool came with query: %s", query)
     try:
         if isinstance(agent_responses, str):
             try:
@@ -375,6 +407,8 @@ Return ONLY the JSON object."""
             temperature=0.3,
             response_format="json"
         )
+
+        logger.info("response of llm for synthesize_response tool: %s", llm_response)
         
         sources = []
         agents_used = set()
