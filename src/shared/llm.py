@@ -1,0 +1,97 @@
+import requests
+import json
+from typing import Union, Dict, Any
+from src.shared.config import config
+
+API_KEY = config.OPENROUTER_API_KEY
+
+ANTHROPIC_MODEL_HAIKU = "claude-haiku-4-5-20251001"
+ANTHROPIC_MODEL_SONNET = "claude-sonnet-4-5-20250929"
+# OPENROUTER_MODEL = "openai/gpt-oss-120b:free"
+OPENROUTER_MODELS = ["openrouter/pony-alpha", "openai/gpt-oss-120b:free", "qwen/qwen3-coder:free"]
+
+def call_openrouter(
+    query: str,
+    models: str = OPENROUTER_MODELS,
+    max_tokens: int = 1000,
+    temperature: float = 0.1,
+    response_format: str = "text"
+) -> Union[str, Dict[str, Any]]:
+
+    print("calling openrouter...", query)
+    if not API_KEY:
+        raise RuntimeError("Anthropic API key not found")
+    
+    try:
+        # response = requests.post(
+        #     "https://openrouter.ai/api/v1/chat/completions",
+        #     json={
+        #         "model": model,
+        #         "max_tokens": max_tokens,
+        #         "messages": [
+        #             {
+        #                 "content": query,
+        #                 "role": "user"
+        #             }
+        #         ]
+        #     },
+        #     headers={
+        #         "content-type": "application/json",
+        #         "Authorization": f"Bearer {API_KEY}"
+        #     },
+        # )
+        response = requests.post(
+          url="https://openrouter.ai/api/v1/chat/completions",
+          headers={
+            "Authorization": f"Bearer {API_KEY}",
+            "Content-Type": "application/json",
+          },
+          data=json.dumps({
+            "models": models,
+            "messages": [
+                {
+                  "role": "user",
+                  "content": query
+                }
+            ],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "reasoning": {"enabled": False}
+          })
+        )
+
+
+        response.raise_for_status()
+
+        result = response.json()
+
+        print("Result from openrouter API:", result)
+        text_response = result["choices"][0]["message"]["content"]
+        
+        if response_format == "json":
+            try:
+                if "```json" in text_response:
+                    json_start = text_response.find("```json") + 7
+                    json_end = text_response.find("```", json_start)
+                    json_str = text_response[json_start:json_end].strip()
+                    return json.loads(json_str)
+                elif "```" in text_response:
+                    json_start = text_response.find("```") + 3
+                    json_end = text_response.find("```", json_start)
+                    json_str = text_response[json_start:json_end].strip()
+                    return json.loads(json_str)
+                else:
+                    return json.loads(text_response)
+            except json.JSONDecodeError as e:
+                print(f"Warning: Failed to parse JSON response: {e}")
+                print(f"Raw response: {text_response}")
+                return {"error": "json_parse_failed", "raw_response": text_response}
+        
+        return text_response
+    
+    except requests.exceptions.RequestException as e:
+        print(f"Error calling Anthropic API: {e}")
+        return {"error": "api_call_failed", "message": str(e)}
+    except Exception as e:
+        print(f"Unexpected error: {e}")
+        return {"error": "unexpected_error", "message": str(e)}
