@@ -7,20 +7,23 @@ API_KEY = config.OPENROUTER_API_KEY
 
 ANTHROPIC_MODEL_HAIKU = "claude-haiku-4-5-20251001"
 ANTHROPIC_MODEL_SONNET = "claude-sonnet-4-5-20250929"
-# OPENROUTER_MODEL = "openai/gpt-oss-120b:free"
-OPENROUTER_MODELS = ["openrouter/pony-alpha", "openai/gpt-oss-120b:free", "qwen/qwen3-coder:free", "qwen/qwen3-30b-a3b"]
+OPENROUTER_MODEL = "nvidia/nemotron-3-nano-30b-a3b:free"
+OPENROUTER_MODELS = ["openrouter/pony-alpha", "openai/gpt-oss-120b:free", "qwen/qwen3-coder:free", "qwen/qwen3-30b-a3b" "nvidia/nemotron-3-nano-30b-a3b:free", "arcee-ai/trinity-large-preview:free"]
 
 def call_openrouter(
     query: str,
-    models: str = OPENROUTER_MODELS,
+    models: str = None,
     max_tokens: int = 1000,
     temperature: float = 0.1,
     response_format: str = "text"
 ) -> Union[str, Dict[str, Any]]:
 
+    if models is None:
+        models = OPENROUTER_MODEL
+
     print("calling openrouter...", query)
     if not API_KEY:
-        raise RuntimeError("Anthropic API key not found")
+        raise RuntimeError("OpenRouter API key not found")
     
     try:
         # response = requests.post(
@@ -41,23 +44,22 @@ def call_openrouter(
         #     },
         # )
         response = requests.post(
-          url="https://openrouter.ai/api/v1/chat/completions",
-          headers={
-            "Authorization": f"Bearer {API_KEY}",
-            "Content-Type": "application/json",
-          },
-          data=json.dumps({
-            "models": models,
-            "messages": [
-                {
-                  "role": "user",
-                  "content": query
-                }
-            ],
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "reasoning": {"enabled": False}
-          })
+            url="https://openrouter.ai/api/v1/chat/completions",
+            headers={
+              "Authorization": f"Bearer {API_KEY}",
+              "Content-Type": "application/json",
+            },
+            data=json.dumps({
+              "model": models,
+              "messages": [
+                  {
+                    "role": "user",
+                    "content": query
+                  }
+              ],
+              "max_tokens": max_tokens,
+              "temperature": temperature,
+            })
         )
 
 
