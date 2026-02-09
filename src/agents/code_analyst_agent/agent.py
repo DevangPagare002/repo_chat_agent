@@ -6,7 +6,7 @@ from mcp import StdioServerParameters
 from src.agents.code_analyst_agent.prompt import CODE_ANALYST_AGENT_PROMPT
 
 
-root_agent = Agent(
+code_analyst_agent = Agent(
     name="code_analyst_agent",
     model=LiteLlm(
         model="gemini/gemini-3-flash-preview",
@@ -22,9 +22,9 @@ root_agent = Agent(
                         "-m",
                         "src.agents.code_analyst_agent.code_analyst_mcp"
                     ],
-                    env=None  # Inherits current environment variables
+                    env=None
                 ),
-                timeout=100
+                timeout=10000
             )
         )
     ],

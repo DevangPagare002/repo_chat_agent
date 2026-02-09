@@ -24,7 +24,7 @@ graph_agent = Agent(
                     ],
                     env=None
                 ),
-                timeout=100
+                timeout=10000
             )
         )
     ]
