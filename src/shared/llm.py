@@ -8,7 +8,7 @@ API_KEY = config.OPENROUTER_API_KEY
 ANTHROPIC_MODEL_HAIKU = "claude-haiku-4-5-20251001"
 ANTHROPIC_MODEL_SONNET = "claude-sonnet-4-5-20250929"
 # OPENROUTER_MODEL = "openai/gpt-oss-120b:free"
-OPENROUTER_MODELS = ["openrouter/pony-alpha", "openai/gpt-oss-120b:free", "qwen/qwen3-coder:free"]
+OPENROUTER_MODELS = ["openrouter/pony-alpha", "openai/gpt-oss-120b:free", "qwen/qwen3-coder:free", "qwen/qwen3-30b-a3b"]
 
 def call_openrouter(
     query: str,
