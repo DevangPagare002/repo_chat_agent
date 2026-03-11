@@ -30,21 +30,10 @@ orchestrator_agent = Agent(
     description="The central coordinator that routes queries and synthesizes responses.",
     instruction=ORCHESTRATOR_AGENT_PROMPT,
     tools=[
-        McpToolset(
-            connection_params=StdioConnectionParams(
-                server_params=StdioServerParameters(
-                    command="python",
-                    args=[
-                        "-m",
-                        "src.agents.orchestrator_agent.orchestrator_mcp"
-                    ],
-                    env=None
-                ),
-                timeout=120
-            )
-        ),
+        analyze_query,
+        get_conversation_context,
         graph_agent_tool,
-        code_analyst_agent_tool,
+        code_analyst_agent_tool
     ],
     # sub_agents=[
     #     code_analyst_agent,
